@@ -6,6 +6,7 @@ import { download, formatterXAxis, formatterXAxisLabel } from '@app/shared/graph
 import { formatNumber } from '@angular/common';
 import { StateService } from '@app/services/state.service';
 import { Subscription } from 'rxjs';
+import { isMobile } from '@app/shared/common.utils';
 
 const OUTLIERS_MEDIAN_MULTIPLIER = 4;
 
@@ -33,7 +34,8 @@ export class IncomingTransactionsGraphComponent implements OnInit, OnChanges, On
   @Input() template: ('widget' | 'advanced') = 'widget';
   @Input() windowPreferenceOverride: string;
   @Input() outlierCappingEnabled: boolean = false;
-  @Input() isLoading: boolean;
+  @Input() isLoading: boolean = true;
+  @Input() error: any;
 
   mempoolStatsChartOption: EChartsOption = {};
   mempoolStatsChartInitOption = {
@@ -55,14 +57,18 @@ export class IncomingTransactionsGraphComponent implements OnInit, OnChanges, On
   ngOnInit() {
     this.rateUnitSub = this.stateService.rateUnits$.subscribe(rateUnits => {
       this.weightMode = rateUnits === 'wu';
-      if (this.data) {
+      if (this.data && !this.error) {
         this.mountChart();
       }
     });
   }
 
   ngOnChanges(): void {
-    if (!this.data) {
+    if (this.isLoading) {
+      return;
+    }
+    if (!this.data || (this.data && this.data.series?.[0]?.length === 0) || this.error) {
+      this.mountMessageOnChart();
       return;
     }
     this.windowPreference = (this.windowPreferenceOverride ? this.windowPreferenceOverride : this.storageService.getValue('graphWindowPreference')) || '2h';
@@ -181,7 +187,7 @@ export class IncomingTransactionsGraphComponent implements OnInit, OnChanges, On
         left: this.left,
       },
       animation: false,
-      dataZoom: (this.template === 'widget' && this.isMobile()) ? null : [{
+      dataZoom: (this.template === 'widget' && isMobile()) ? null : [{
         type: 'inside',
         realtime: true,
         zoomLock: (this.template === 'widget') ? true : false,
@@ -208,7 +214,7 @@ export class IncomingTransactionsGraphComponent implements OnInit, OnChanges, On
         },
       }],
       tooltip: {
-        show: !this.isMobile(),
+        show: !isMobile(),
         trigger: 'axis',
         position: (pos, params, el, elRect, size) => {
           const obj = { top: -20 };
@@ -259,8 +265,8 @@ export class IncomingTransactionsGraphComponent implements OnInit, OnChanges, On
       ],
       yAxis: {
         max: (value): number => {
-          let cappedMax = value.max;
-          if (this.outlierCappingEnabled && value.max >= (this.medianVbytesPerSecond * OUTLIERS_MEDIAN_MULTIPLIER)) {
+          let cappedMax = Number.isFinite(value.max) ? value.max : 0;
+          if (this.outlierCappingEnabled && cappedMax >= (this.medianVbytesPerSecond * OUTLIERS_MEDIAN_MULTIPLIER)) {
             cappedMax = Math.round(this.medianVbytesPerSecond * OUTLIERS_MEDIAN_MULTIPLIER);
           }
           // always show the clearing rate line, plus a small margin
@@ -322,12 +328,30 @@ export class IncomingTransactionsGraphComponent implements OnInit, OnChanges, On
     };
   }
 
-  onChartInit(ec) {
-    this.chartInstance = ec;
+  mountMessageOnChart(): void {
+    let errorMessage = $localize`:error.general-loading-data:Error loading data.`;
+    if (!this.error && this.data && this.data.series[0]?.length === 0) { // Empty array
+      errorMessage = $localize`No data to display yet. Try again later.`;
+    }
+    if (this.template === 'widget') {
+      errorMessage = $localize`Awaiting live update...`;
+    }
+
+    this.mempoolStatsChartOption = {
+      title: {
+        textStyle: {
+          color: 'grey',
+          fontSize: 15
+        },
+        text: errorMessage,
+        left: 'center',
+        top: 'center',
+      },
+    };
   }
 
-  isMobile() {
-    return window.innerWidth <= 767.98;
+  onChartInit(ec) {
+    this.chartInstance = ec;
   }
 
   onSaveChart(timespan) {

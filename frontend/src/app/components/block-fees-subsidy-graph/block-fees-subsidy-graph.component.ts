@@ -14,6 +14,7 @@ import { StateService } from '@app/services/state.service';
 import { MiningService } from '@app/services/mining.service';
 import { StorageService } from '@app/services/storage.service';
 import { RelativeUrlPipe } from '@app/shared/pipes/relative-url/relative-url.pipe';
+import { isMobile } from '@app/shared/common.utils';
 
 @Component({
   selector: 'app-block-fees-subsidy-graph',
@@ -146,6 +147,12 @@ export class BlockFeesSubsidyGraphComponent implements OnInit {
   }
 
   prepareChartOptions() {
+    // instances without price indexing return no fiat data, so the fiat mode has nothing to show
+    const showFiat = this.data.blockFeesFiat.length > 0;
+    if (!showFiat && this.displayMode === 'fiat') {
+      this.displayMode = 'normal';
+    }
+
     let title: object;
     if (this.data.blockFees.length === 0) {
       title = {
@@ -173,7 +180,7 @@ export class BlockFeesSubsidyGraphComponent implements OnInit {
         left: this.left,
       },
       tooltip: {
-        show: !this.isMobile(),
+        show: !isMobile(),
         trigger: 'axis',
         axisPointer: {
           type: 'line'
@@ -258,7 +265,7 @@ export class BlockFeesSubsidyGraphComponent implements OnInit {
             },
             icon: 'roundRect',
           },
-          {
+          ...(showFiat ? [{
             name: this.subsidyUsdLabel,
             inactiveColor: 'var(--grey)',
             textStyle: {
@@ -273,7 +280,7 @@ export class BlockFeesSubsidyGraphComponent implements OnInit {
               color: 'var(--fg)',
             },
             icon: 'roundRect',
-          },
+          }] : []),
           {
             name: this.subsidyPercentLabel,
             inactiveColor: 'var(--grey)',
@@ -292,8 +299,10 @@ export class BlockFeesSubsidyGraphComponent implements OnInit {
           },
         ],
         selected: {
-          [this.subsidyUsdLabel]: this.displayMode === 'fiat' && this.legend.subsidy,
-          [this.feesUsdLabel]: this.displayMode === 'fiat' && this.legend.fees,
+          ...(showFiat ? {
+            [this.subsidyUsdLabel]: this.displayMode === 'fiat' && this.legend.subsidy,
+            [this.feesUsdLabel]: this.displayMode === 'fiat' && this.legend.fees,
+          } : {}),
           [this.subsidyLabel]: this.displayMode === 'normal' && this.legend.subsidy,
           [this.feesLabel]: this.displayMode === 'normal' && this.legend.fees,
           [this.subsidyPercentLabel]: this.displayMode === 'percentage' && this.legend.subsidy,
@@ -329,7 +338,7 @@ export class BlockFeesSubsidyGraphComponent implements OnInit {
           axisLabel: {
             color: 'var(--grey)',
             formatter: function(val) {
-              return this.fiatShortenerPipe.transform(val, null, 'USD');
+              return this.fiatShortenerPipe.transform(val, 'USD');
             }.bind(this)
           },
           splitLine: {
@@ -480,10 +489,6 @@ export class BlockFeesSubsidyGraphComponent implements OnInit {
     }
   }
 
-  isMobile() {
-    return (window.innerWidth <= 767.98);
-  }
-
   initSubsidies(): { [key: number]: number } {
     let blockReward = 50 * 100_000_000;
     const subsidies = {};
@@ -583,6 +588,12 @@ export class BlockFeesSubsidyGraphComponent implements OnInit {
     // @ts-ignore
     const prevBottom = this.chartOptions.grid.bottom;
     const now = new Date();
+    if (this.chartOptions.legend) {
+      const currentLegend = this.chartInstance.getOption().legend;
+      if (currentLegend?.[0]?.selected) {
+        (this.chartOptions.legend as any).selected = currentLegend[0].selected;
+      }
+    }
     // @ts-ignore
     this.chartOptions.grid.bottom = 40;
     this.chartOptions.backgroundColor = 'var(--active-bg)';

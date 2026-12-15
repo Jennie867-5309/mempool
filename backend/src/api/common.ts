@@ -7,7 +7,7 @@ import { isIP } from 'net';
 import transactionUtils from './transaction-utils';
 import { isPoint } from '../utils/secp256k1';
 import logger from '../logger';
-import { getVarIntLength, opcodes, parseMultisigScript } from '../utils/bitcoin-script';
+import { getVarIntLength, isPostQuantumInput, isPostQuantumOutput, opcodes, parseMultisigScript } from '../utils/bitcoin-script';
 import { IEsploraApi } from './bitcoin/esplora-api.interface';
 
 // Bitcoin Core default policy settings
@@ -33,51 +33,6 @@ export class Common {
 
   static isLiquid(): boolean {
     return config?.MEMPOOL?.NETWORK === 'liquid' || config?.MEMPOOL?.NETWORK === 'liquidtestnet';
-  }
-
-  static median(numbers: number[]) {
-    let medianNr = 0;
-    const numsLen = numbers.length;
-    if (numsLen % 2 === 0) {
-        medianNr = (numbers[numsLen / 2 - 1] + numbers[numsLen / 2]) / 2;
-    } else {
-        medianNr = numbers[(numsLen - 1) / 2];
-    }
-    return medianNr;
-  }
-
-  static percentile(numbers: number[], percentile: number) {
-    if (percentile === 50) {
-      return this.median(numbers);
-    }
-    const index = Math.ceil(numbers.length * (100 - percentile) * 1e-2);
-    if (index < 0 || index > numbers.length - 1) {
-      return 0;
-    }
-    return numbers[index];
-  }
-
-  static getFeesInRange(transactions: TransactionExtended[], rangeLength: number) {
-    const filtered: TransactionExtended[] = [];
-    let lastValidRate = Infinity;
-    // filter out anomalous fee rates to ensure monotonic range
-    for (const tx of transactions) {
-      if (tx.effectiveFeePerVsize <= lastValidRate) {
-        filtered.push(tx);
-        lastValidRate = tx.effectiveFeePerVsize;
-      }
-    }
-    const arr = [filtered[filtered.length - 1].effectiveFeePerVsize];
-    const chunk = 1 / (rangeLength - 1);
-    let itemsToAdd = rangeLength - 2;
-
-    while (itemsToAdd > 0) {
-      arr.push(filtered[Math.floor(filtered.length * chunk * itemsToAdd)].effectiveFeePerVsize);
-      itemsToAdd--;
-    }
-
-    arr.push(filtered[0].effectiveFeePerVsize);
-    return arr;
   }
 
   static findRbfTransactions(added: MempoolTransactionExtended[], deleted: MempoolTransactionExtended[], forceScalable = false): { [txid: string]: { replaced: MempoolTransactionExtended[], replacedBy: TransactionExtended }} {
@@ -372,19 +327,24 @@ export class Common {
 
   // Individual versioned standardness rules
 
+  static getActivationHeight(activationHeights: Record<string, number>): number | undefined {
+    return activationHeights[config.MEMPOOL.NETWORK || 'mainnet'];
+  }
+
   static V3_STANDARDNESS_ACTIVATION_HEIGHT = {
     'testnet4': 42_000,
     'testnet': 2_900_000,
     'signet': 211_000,
     'regtest': 0,
-    '': 863_500,
+    'mainnet': 863_500,
   };
   static isNonStandardVersion(tx: TransactionExtended, height?: number): boolean {
     let TX_MAX_STANDARD_VERSION = 3;
+    const activationHeight = this.getActivationHeight(this.V3_STANDARDNESS_ACTIVATION_HEIGHT);
     if (
       height != null
-      && this.V3_STANDARDNESS_ACTIVATION_HEIGHT[config.MEMPOOL.NETWORK]
-      && height <= this.V3_STANDARDNESS_ACTIVATION_HEIGHT[config.MEMPOOL.NETWORK]
+      && activationHeight
+      && height <= activationHeight
     ) {
       // V3 transactions were non-standard to spend before v28.x (scheduled for 2024/09/30 https://github.com/bitcoin/bitcoin/issues/29891)
       TX_MAX_STANDARD_VERSION = 2;
@@ -401,13 +361,14 @@ export class Common {
     'testnet': 2_900_000,
     'signet': 211_000,
     'regtest': 0,
-    '': 863_500,
+    'mainnet': 863_500,
   };
   static isNonStandardAnchor(vin: IEsploraApi.Vin, height?: number): boolean {
+    const activationHeight = this.getActivationHeight(this.ANCHOR_STANDARDNESS_ACTIVATION_HEIGHT);
     if (
       height != null
-      && this.ANCHOR_STANDARDNESS_ACTIVATION_HEIGHT[config.MEMPOOL.NETWORK]
-      && height <= this.ANCHOR_STANDARDNESS_ACTIVATION_HEIGHT[config.MEMPOOL.NETWORK]
+      && activationHeight
+      && height <= activationHeight
       && vin.prevout?.scriptpubkey === '51024e73'
     ) {
       // anchor outputs were non-standard to spend before v28.x (scheduled for 2024/09/30 https://github.com/bitcoin/bitcoin/issues/29891)
@@ -422,14 +383,15 @@ export class Common {
     'testnet': 4_550_000,
     'signet': 260_000,
     'regtest': 0,
-    '': 905_000,
+    'mainnet': 905_000,
   };
   static isStandardEphemeralDust(tx: TransactionExtended, height?: number): boolean {
+    const activationHeight = this.getActivationHeight(this.EPHEMERAL_DUST_STANDARDNESS_ACTIVATION_HEIGHT);
     if (
       tx.fee === 0
       && (height == null || (
-        this.EPHEMERAL_DUST_STANDARDNESS_ACTIVATION_HEIGHT[config.MEMPOOL.NETWORK]
-        && height >= this.EPHEMERAL_DUST_STANDARDNESS_ACTIVATION_HEIGHT[config.MEMPOOL.NETWORK]
+        activationHeight != null
+        && height >= activationHeight
       ))
     ) {
       return true;
@@ -443,14 +405,15 @@ export class Common {
     'testnet': 4_750_000,
     'signet': 276_500,
     'regtest': 0,
-    '': 921_000,
+    'mainnet': 921_000,
   };
   static MAX_DATACARRIER_BYTES = 83;
   static isStandardOpReturn(bytes: number, outputs: number,height?: number): boolean {
+    const activationHeight = this.getActivationHeight(this.OP_RETURN_STANDARDNESS_ACTIVATION_HEIGHT);
     if (
       (height == null || (
-        this.OP_RETURN_STANDARDNESS_ACTIVATION_HEIGHT[config.MEMPOOL.NETWORK]
-        && height >= this.OP_RETURN_STANDARDNESS_ACTIVATION_HEIGHT[config.MEMPOOL.NETWORK]
+        activationHeight != null
+        && height >= activationHeight
       )) // limits lifted
       || // OR
       (bytes <= this.MAX_DATACARRIER_BYTES && outputs <= 1) // below old limits
@@ -466,13 +429,14 @@ export class Common {
     'testnet': 4_750_000,
     'signet': 276_500,
     'regtest': 0,
-    '': 921_000,
+    'mainnet': 921_000,
   };
   static isNonStandardLegacySigops(tx: TransactionExtended, height?: number): boolean {
+    const activationHeight = this.getActivationHeight(this.LEGACY_SIGOPS_STANDARDNESS_ACTIVATION_HEIGHT);
     if (
       height == null || (
-        this.LEGACY_SIGOPS_STANDARDNESS_ACTIVATION_HEIGHT[config.MEMPOOL.NETWORK]
-        && height >= this.LEGACY_SIGOPS_STANDARDNESS_ACTIVATION_HEIGHT[config.MEMPOOL.NETWORK]
+        activationHeight != null
+        && height >= activationHeight
       )
     ) {
       if (!transactionUtils.checkSigopsBIP54(tx, MAX_TX_LEGACY_SIGOPS)) {
@@ -626,6 +590,13 @@ export class Common {
 
     // Already processed static flags, no need to do it again
     if (tx.flags) {
+      // except standardness, which depends on the policy in force at the mined height
+      if (height != null) {
+        flags &= ~TransactionFlags.nonstandard;
+        if (this.isNonStandard(tx, height)) {
+          flags |= TransactionFlags.nonstandard;
+        }
+      }
       return Number(flags);
     }
 
@@ -689,6 +660,9 @@ export class Common {
       if (vin.prevout?.scriptpubkey_address) {
         reusedInputAddresses[vin.prevout?.scriptpubkey_address] = (reusedInputAddresses[vin.prevout?.scriptpubkey_address] || 0) + 1;
       }
+      if (isPostQuantumInput(vin)) {
+        flags |= TransactionFlags.post_quantum;
+      }
       inValues[vin.prevout?.value || Math.random()] = (inValues[vin.prevout?.value || Math.random()] || 0) + 1;
     }
     if (rbf) {
@@ -722,6 +696,9 @@ export class Common {
         case 'v0_p2wsh': flags |= TransactionFlags.p2wsh; break;
         case 'v1_p2tr': flags |= TransactionFlags.p2tr; break;
         case 'op_return': flags |= TransactionFlags.op_return; break;
+      }
+      if (isPostQuantumOutput(vout)) {
+        flags |= TransactionFlags.post_quantum;
       }
       if (vout.scriptpubkey_address) {
         reusedOutputAddresses[vout.scriptpubkey_address] = (reusedOutputAddresses[vout.scriptpubkey_address] || 0) + 1;
@@ -804,10 +781,6 @@ export class Common {
       rate: tx.effectiveFeePerVsize,
       time: tx.firstSeen || undefined,
     };
-  }
-
-  static stripTransactions(txs: TransactionExtended[]): TransactionStripped[] {
-    return txs.map(Common.stripTransaction);
   }
 
   /** @asyncSafe */
@@ -902,6 +875,15 @@ export class Common {
     );
   }
 
+  // must match the conditions under which the indexer runs the 'blocksPrices' task,
+  // otherwise queries will join against a blocks_prices table that is never populated
+  static blockPricesIndexingEnabled(): boolean {
+    return (
+      !['testnet', 'signet', 'testnet4', 'regtest'].includes(config.MEMPOOL.NETWORK) &&
+      config.FIAT_PRICE.ENABLED === true
+    );
+  }
+
   static setDateMidnight(date: Date): void {
     date.setUTCHours(0);
     date.setUTCMinutes(0);
@@ -986,7 +968,7 @@ export class Common {
           url: addr,
         };
       }
-    } else if (addr.indexOf('ipv6') !== -1 || (config.LIGHTNING.BACKEND === 'lnd' && url.indexOf(']:'))) {
+    } else if (addr.indexOf('ipv6') !== -1 || (config.LIGHTNING.BACKEND === 'lnd' && url.indexOf(']:') !== -1)) {
       const parts = url.split('[');
       if (parts.length < 2) {
         return {
@@ -1154,6 +1136,20 @@ export class Common {
       // Guaranteed to pass validation (see function below)
       return this.validateTransactionHex(matches[1].toLowerCase());
     });
+  }
+
+  static isBip54Coinbase (block: IEsploraApi.Block | {id: string, height: number, timestamp: number}, coinbaseTx: IEsploraApi.Transaction): boolean | null {
+    if (typeof block.height !== 'number' || typeof block.timestamp !== 'number') {
+      return null;
+    }
+
+    const timeFirstMainnetBip54Coinbase = 1771507776;
+    if (block.timestamp < timeFirstMainnetBip54Coinbase) {
+      return null;
+    }
+
+    const seq = coinbaseTx.vin[0].sequence;
+    return (block.height > 0 && coinbaseTx.locktime === block.height - 1 && typeof seq === 'number' && seq !== 0xffffffff);
   }
 
   private static validateTransactionHex(txhex: string): string {

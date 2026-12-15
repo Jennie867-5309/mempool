@@ -2,7 +2,7 @@
   <div class="row">
     @if (isMobile) {
       <div class="col-sm">
-        <table class="table table-borderless table-striped">
+        <table class="table table-borderless table-striped details-table">
           <tbody>
               <ng-container *ngTemplateOutlet="detailsLeft"></ng-container>
               <ng-container *ngTemplateOutlet="detailsRight"></ng-container>
@@ -48,7 +48,7 @@
   <ng-container *ngTemplateOutlet="feeRateRow"></ng-container>
   @if (showAcceleratorSavingsMsg) {
     <tr>
-      <td colspan="2" style="--bs-table-bg-type: var(--tertiary); white-space: normal; text-align: center;">Could have saved <app-fiat [blockConversion]="tx.price" [value]="acceleratorSavingsSats"></app-fiat> using <a href="https://mempool.space/enterprise#accelerator-pro" target="_blank" rel="noopener">Mempool Accelerator&reg; Pro</a></td>
+      <td colspan="2" style="--bs-table-bg-type: var(--tertiary); white-space: normal; text-align: center;" i18n="transaction.pro-savings">Could have saved <app-fiat [blockConversion]="tx.price" [value]="acceleratorSavingsSats"></app-fiat> using <a href="https://mempool.space/enterprise#accelerator-pro" target="_blank" rel="noopener">Mempool Accelerator&reg; Pro</a></td>
     </tr>
   }
   @if (!isLoadingTx && !tx?.status?.confirmed && isAcceleration) {
@@ -109,7 +109,7 @@
       @if (featuresEnabled) {
         <tr>
           <td class="td-width" i18n="transaction.features|Transaction features" id="acceleratePreviewAnchor">Features</td>
-          <td>
+          <td class="wrap-cell">
             <app-tx-features [tx]="tx"></app-tx-features>
           </td>
         </tr>
@@ -206,7 +206,7 @@
             <span class="badge badge-accelerated me-1" i18n="transaction.audit.accelerated">Accelerated</span>
           }
           <ng-container *ngFor="let filter of filters;">
-            <span class="badge bg-primary filter-tag me-1">{{ filter.label }}</span>
+            <span class="badge bg-primary filter-tag me-1"><fa-icon *ngIf="filter.faIcon" [icon]="['fas', filter.faIcon]" [fixedWidth]="true"></fa-icon>{{ filter.label }}</span>
           </ng-container>
         </td>
       </tr>
@@ -219,7 +219,7 @@
     <tr>
       <td class="td-width" i18n="transaction.fee|Transaction fee">Fee</td>
       <td class="text-wrap">{{ (tx.fee | number) ?? '-' }} <span class="symbol" i18n="shared.sats">sats</span>
-        @if (isAcceleration && (accelerationInfo?.bidBoost ?? tx.feeDelta > 0)) {
+        @if (isAcceleration && ((accelerationInfo?.bidBoost ?? tx.feeDelta) > 0)) {
           <span class="oobFees" i18n-ngbTooltip="Acceleration Fees" ngbTooltip="Acceleration fees paid out-of-band"> +{{ accelerationInfo?.bidBoost ?? tx.feeDelta | number }} </span><span class="symbol" i18n="shared.sats">sats</span>
         }
         <span class="fiat"><app-fiat *ngIf="tx.fee >= 0" [blockConversion]="tx.price" [value]="tx.fee + (isAcceleration ? ((accelerationInfo?.bidBoost ?? tx.feeDelta) || 0) : 0)"></app-fiat></span>
